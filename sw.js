@@ -1,10 +1,10 @@
 // Travel Wallet service worker: works offline and shows the nightly notification.
-const CACHE = 'tw-app-v9';
+const CACHE = 'tw-app-v10';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   // Cache each file on its own, so one missing file can't stop the app from installing.
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((f) => c.add(f).catch(() => null)))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((f) => c.add(new Request(f, { cache: 'reload' })).catch(() => null)))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -12,6 +12,8 @@ self.addEventListener('activate', (e) => {
 });
 
 // Network first for our own files (so updates show up), cache when offline.
+// Our own files skip the phone's web cache (GitHub Pages lets it keep files for 10 minutes),
+// so a new version shows up on the next launch.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -21,7 +23,7 @@ self.addEventListener('fetch', (e) => {
   if (!sameOrigin && !isFont) return;
   if (url.pathname.endsWith('/tw-summary')) return;
   e.respondWith(
-    fetch(req).then((res) => {
+    (sameOrigin ? fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req)).then((res) => {
       if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
