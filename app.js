@@ -100,6 +100,13 @@
   function onColor(hex) { var n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? '#291F1A' : '#FFFFFF'; }
   function isSpend(m) { return m === 'cash' || m === 'card' || m === 'credit' || m === 'ic'; }
   function spendTotal(T) { var s = 0; T.expenses.forEach(function (e) { if (isSpend(e.method)) s += e.amount; }); return s; }
+  // Trip spending in baht: trip rate, except the baht a travel card really took.
+  function spendBaht(T) {
+    var C = CURS[T.cur], v = 0;
+    T.expenses.forEach(function (e) { if (!isSpend(e.method)) return; if (e.method === 'card' && e.baht) v += (e.fromWon || 0) / C.minor * T.rate + e.baht / 100; else v += e.amount / C.minor * T.rate; });
+    return v;
+  }
+  function tripBaht(T) { var v = spendBaht(T); (T.bookings || []).forEach(function (b) { v += bookingBaht(b, T); }); return v; }
   function thb(v) { return '฿' + Math.round(v).toLocaleString('en-US'); }
   function bookingBaht(b, T) { var C = CURS[T.cur]; return b.cur === 'THB' ? b.amount / 100 : b.amount / C.minor * T.rate; }
   function bookingText(b, T) { var C = CURS[T.cur]; return b.cur === 'THB' ? '฿' + (b.amount / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) : money(b.amount, C); }
@@ -233,7 +240,7 @@
   root.addEventListener('change', function (e) { var el = e.target.closest('[data-file]'); if (el && el.files && el.files[0]) restoreBackup(el.files[0]); });
 
   // ===================== icons & small parts =====================
-  var APP_VERSION = '1.4.0', APP_UPDATED = '19 Nov 2026';
+  var APP_VERSION = '1.4.2', APP_UPDATED = '30 Nov 2026';
   function LOGO(size) {
     return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 96 96" role="img" aria-label="Travel Wallet logo"><rect width="96" height="96" rx="22" fill="#1F6B52"/>' +
       '<circle cx="48" cy="48" r="28" fill="#E6CB76" stroke="#B8963A" stroke-width="4"/><circle cx="48" cy="48" r="21" fill="none" stroke="#B8963A" stroke-width="1.6" stroke-dasharray="2 3"/>' +
@@ -364,7 +371,7 @@
     out += '<div class="col gap10"><div class="between"><h2 style="font-size:18px">Leftover stash</h2><button class="link"' + A(addLeftover) + '>Add leftovers</button></div>' + stashRowsHtml(false) + '</div>';
     if (past.length) out += '<div class="col gap10"><h2 style="font-size:18px">Past trips</h2>' + past.map(function (t) {
       var C = CURS[t.cur];
-      return '<div class="card row gap8" style="padding:10px 10px 10px 14px;border-radius:18px"><button class="row gap12 grow" style="text-align:left" aria-label="Open ' + esc(t.name) + '"' + A(function () { set({ view: 'past', pastId: t.id }); }) + '>' + flagBadge(C, 40, 22) + '<span class="col grow"><span class="bold ellipsis">' + esc(t.name) + '</span><span class="xs muted">' + tripDates(t) + '</span></span><span class="col" style="align-items:flex-end;flex:none"><span class="bolder" style="font-size:14px">' + money(spendTotal(t), C) + '</span><span class="xs muted">spent</span></span></button>' + moreBtn(t) + '</div>';
+      return '<div class="card row gap8" style="padding:10px 10px 10px 14px;border-radius:18px"><button class="row gap12 grow" style="text-align:left" aria-label="Open ' + esc(t.name) + '"' + A(function () { set({ view: 'past', pastId: t.id }); }) + '>' + flagBadge(C, 40, 22) + '<span class="col grow" style="min-width:0"><span class="bold ellipsis">' + esc(t.name) + '</span><span class="xs muted ellipsis">' + tripDates(t) + '</span></span><span class="col" style="align-items:flex-end;flex:none"><span class="bolder" style="font-size:17px">' + thb(tripBaht(t)) + '</span><span class="xs muted">' + money(spendTotal(t), C) + '</span></span></button>' + moreBtn(t) + '</div>';
     }).join('') + '</div>';
     return out + '</div>';
   }
@@ -875,8 +882,7 @@
     });
     var maxC = 1; Object.keys(byC).forEach(function (k) { if (byC[k] > maxC) maxC = byC[k]; });
     var before = 0; T.bookings.forEach(function (b) { before += bookingBaht(b, T); });
-    var during = 0;
-    T.expenses.forEach(function (e) { if (!isSpend(e.method)) return; if (e.method === 'card' && e.baht) during += (e.fromWon || 0) / C.minor * T.rate + e.baht / 100; else during += e.amount / C.minor * T.rate; });
+    var during = spendBaht(T);
     var rateText = '฿' + (T.rate < 0.01 ? T.rate.toFixed(4) : T.rate) + ' per ' + C.unit;
     var tiles = [['Cash', byM.cash, null], ['Travel card', byM.card, null]];
     T.cards.forEach(function (k) { tiles.push([k.name, byK[k.id] || 0, k.color]); });
